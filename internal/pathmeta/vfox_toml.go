@@ -23,6 +23,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -297,11 +298,16 @@ func (v *VfoxToml) IsEmpty() bool {
 	return v.Tools.Len() == 0
 }
 
-// Save saves the config to the recorded Path
-// Returns error if Path is empty or config is empty
+// Save saves to the recorded TOML path, or to .vfox.toml alongside a legacy source.
+// An empty config does not create a new file.
 func (v *VfoxToml) Save() error {
 	if v.Path == "" {
 		return fmt.Errorf("cannot save: path is empty, use SaveTo(dir) or SaveToPath(path) instead")
+	}
+	if isToolVersionsFile(v.Path) {
+		// A skipped or failed migration leaves Path pointing at the legacy
+		// input for change detection. It is never a TOML save destination.
+		return v.SaveToPath(filepath.Join(filepath.Dir(v.Path), ConfigFileNames[0]))
 	}
 	return v.SaveToPath(v.Path)
 }
