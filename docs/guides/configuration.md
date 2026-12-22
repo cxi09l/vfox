@@ -129,6 +129,9 @@ cache:
   availableHookDuration: 12h # s second, m minute, h hour
 ```
 
+Use a duration with units, such as `12h`, or the special values `0` and `-1`. Other bare numbers and booleans are invalid.
+Leaving the value blank or omitting it uses the configured shared duration, if any, or the `12h` default.
+
 ::: tip Cache File Path
 `$HOME/.vfox/plugin/<plugin-name>/.available.cache`
 :::
