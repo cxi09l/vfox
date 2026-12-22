@@ -19,6 +19,7 @@ package commands
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -81,5 +82,88 @@ func TestUseAndUnuseKeepTheRestOfTheProjectConfigAsWritten(t *testing.T) {
 	f.run(t, "unuse", "-p", "alpha").mustSucceed(t, "unuse -p alpha")
 	if got := readFile(t, config); got != written {
 		t.Errorf(".vfox.toml after unuse -p alpha = %q, want %q", got, written)
+	}
+}
+
+func TestProjectUseAndUnusePreserveToolVersions(t *testing.T) {
+	for _, tc := range []struct {
+		name, legacy string
+		migrates     bool
+	}{
+		{"comment only", "# Keep this note for asdf.\n", false},
+		{"fallback versions", "python 3.12.0 3.11.0\n", false},
+		{"one supported version", "python 3.12.0\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCLIFixtureWithoutRegistryGuard(t, false)
+			legacy := filepath.Join(f.work, ".tool-versions")
+			config := filepath.Join(f.work, ".vfox.toml")
+			must(t, os.WriteFile(legacy, []byte(tc.legacy), 0644))
+
+			f.run(t, "unuse", "-p", "alpha").mustSucceed(t, "unuse -p alpha")
+			if got := readFile(t, legacy); got != tc.legacy {
+				t.Errorf(".tool-versions after unuse = %q, want %q", got, tc.legacy)
+			}
+			if !tc.migrates && exists(config) {
+				t.Error("unsetting an absent SDK created an empty .vfox.toml")
+			}
+			// Use the ordinary project command and keep the legacy file unchanged.
+			f.run(t, "use", "-p", "alpha@system").mustSucceed(t, "use -p alpha@system")
+			if got := readFile(t, legacy); got != tc.legacy {
+				t.Errorf(".tool-versions after use = %q, want %q", got, tc.legacy)
+			}
+			mustContain(t, "project config", readFile(t, config), `alpha = "system"`)
+			if tc.migrates {
+				mustContain(t, "migrated existing tool", readFile(t, config), `python = "3.12.0"`)
+			}
+		})
+	}
+}
+
+func TestProjectUnuseCannotSaveIntoToolVersionsAfterMigrationFails(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires a directory made read-only with POSIX permissions")
+	}
+	f := newCLIFixtureWithoutRegistryGuard(t, false)
+	legacy := filepath.Join(f.work, ".tool-versions")
+	config := filepath.Join(f.work, ".vfox.toml")
+	original := "alpha system\n"
+	must(t, os.WriteFile(legacy, []byte(original), 0644))
+	must(t, os.Chmod(f.work, 0555))
+	t.Cleanup(func() { _ = os.Chmod(f.work, 0755) })
+
+	// The directory cannot accept a new TOML file but the existing legacy
+	// file is writable. There must be no fallback write to the legacy file.
+	f.run(t, "unuse", "-p", "alpha").mustSucceed(t, "unuse -p alpha")
+	if got := readFile(t, legacy); got != original {
+		t.Errorf(".tool-versions = %q, want %q", got, original)
+	}
+	if exists(config) {
+		t.Error("unsetting the tool created a TOML file in a read-only directory")
+	}
+
+	current := f.run(t, "current", "alpha").mustSucceed(t, "current alpha after failed migration").output()
+	mustContain(t, "legacy selection after failed migration", colorSequence.ReplaceAllString(current, ""), "-> system")
+
+	out := f.run(t, "use", "-p", "alpha@system").mustFail(t, "use -p alpha@system").output()
+	mustContain(t, "use with failed migration", out, "failed to write vfox.toml")
+	if got := readFile(t, legacy); got != original {
+		t.Errorf(".tool-versions after failed use = %q, want %q", got, original)
+	}
+}
+
+// Project and global configurations share the loader and save path logic.
+func TestGlobalUnusePreservesToolVersions(t *testing.T) {
+	f := newCLIFixture(t, false)
+	legacy := filepath.Join(f.userHome, ".tool-versions")
+	original := "# Managed by another tool.\npython 3.12.0 3.11.0\n"
+	must(t, os.WriteFile(legacy, []byte(original), 0644))
+
+	f.run(t, "unuse", "-g", "alpha").mustSucceed(t, "unuse -g alpha")
+	if got := readFile(t, legacy); got != original {
+		t.Errorf("global .tool-versions = %q, want %q", got, original)
+	}
+	if exists(filepath.Join(f.userHome, ".vfox.toml")) {
+		t.Error("unsetting an absent global SDK created an empty .vfox.toml")
 	}
 }
