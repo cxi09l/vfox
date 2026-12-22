@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/version-fox/vfox/internal/config"
 	"github.com/version-fox/vfox/internal/shared/cache"
@@ -135,5 +136,47 @@ func TestGitHubMirrorInheritance(t *testing.T) {
 	const thirdParty = "https://github.com.example/plugin.zip"
 	if got := (&config.GitHub{BaseURL: "https://mirror.example"}).DownloadURL(thirdParty); got != thirdParty {
 		t.Fatalf("rewrote %s", got)
+	}
+}
+
+func TestCacheDurationDefaults(t *testing.T) {
+	const defaultDuration = cache.Duration(12 * time.Hour)
+	const sharedDuration = cache.Duration(24 * time.Hour)
+	for _, tc := range []struct {
+		name   string
+		yaml   string
+		local  cache.Duration
+		merged cache.Duration
+	}{
+		{"missing section", "{}", defaultDuration, sharedDuration},
+		{"empty section", "cache: {}", defaultDuration, sharedDuration},
+		{"empty value", "cache:\n  availableHookDuration:", defaultDuration, sharedDuration},
+		{"disabled", "cache:\n  availableHookDuration: 0", 0, 0},
+		{"never expire", "cache:\n  availableHookDuration: -1", -1, -1},
+		{"explicit duration", "cache:\n  availableHookDuration: 6h", cache.Duration(6 * time.Hour), cache.Duration(6 * time.Hour)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			userPath := filepath.Join(dir, "user.yaml")
+			sharedPath := filepath.Join(dir, "shared.yaml")
+			if err := os.WriteFile(userPath, []byte(tc.yaml), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(sharedPath, []byte("cache:\n  availableHookDuration: 24h\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, load := range []struct {
+				shared string
+				want   cache.Duration
+			}{{"", tc.local}, {sharedPath, tc.merged}} {
+				cfg, err := config.LoadConfigWithFallback(load.shared, userPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := cfg.Cache.AvailableHookDuration; got != load.want {
+					t.Errorf("availableHookDuration (shared config: %t) = %v, want %v", load.shared != "", got, load.want)
+				}
+			}
+		})
 	}
 }
