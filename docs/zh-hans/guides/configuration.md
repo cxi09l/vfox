@@ -126,6 +126,9 @@ cache:
   availableHookDuration: 12h # s 秒, m 分钟, h 小时
 ```
 
+请使用带单位的时长（例如 `12h`），或特殊值 `0` 和 `-1`。其他不带单位的数字和布尔值无效。
+将该值留空或省略时，会优先使用共享配置中的时长；如果未设置，则使用默认值 `12h`。
+
 ::: tip 缓存文件路径
 `$HOME/.vfox/plugin/<plugin-name>/.available.cache`
 :::
