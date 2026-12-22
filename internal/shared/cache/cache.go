@@ -51,6 +51,9 @@ func (d Duration) MarshalYAML() (interface{}, error) {
 }
 
 func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.ScalarNode {
+		return fmt.Errorf("invalid cache duration: write a duration such as 12h, or 0 or -1")
+	}
 	var data any
 	err := node.Decode(&data)
 	if err != nil {
@@ -58,7 +61,10 @@ func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 	}
 	switch va := data.(type) {
 	case int:
-		*d = Duration(va)
+		if va == 0 || va == -1 {
+			*d = Duration(va)
+			return nil
+		}
 	case string:
 		// Read what "vfox config" accepts: a quoted -1, and units in any case.
 		if va == "-1" {
@@ -76,8 +82,9 @@ func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 			return fmt.Errorf("invalid cache duration %q: must be at least 1s", va)
 		}
 		*d = Duration(pd)
+		return nil
 	}
-	return nil
+	return fmt.Errorf("invalid cache duration %q: write a duration such as 12h, or 0 or -1", node.Value)
 }
 
 func (d Duration) String() string {
